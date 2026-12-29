@@ -57,6 +57,12 @@ static uint8_t countSwitchingEvents(const EventRing& ring, LoadIndex load,
   return n;
 }
 
+static void applyMainBoundary(bool bootLockHigh, bool lockSample,
+                              bool& startupDisarmed, bool& lockoutHigh) {
+  startupDisarmed = bootLockHigh && lockSample;
+  lockoutHigh = lockSample;
+}
+
 void test_vector_2000_all_on(void) {
   PriorityManager pm;
   assertReq(settle(pm, 2000), true, true, true);
@@ -112,6 +118,18 @@ void test_p1_p2_locked_p3_only(void) {
             false, false, true);
 }
 
+void test_p1_p3_locked_p2_only(void) {
+  PriorityManager pm;
+  assertReq(settle(pm, 2000, 0, 3000, true, true, true, false, true),
+            false, true, false);
+}
+
+void test_p2_p3_locked_p1_only(void) {
+  PriorityManager pm;
+  assertReq(settle(pm, 2000, 0, 3000, true, true, false, true, true),
+            true, false, false);
+}
+
 void test_startup_disarmed_p1(void) {
   PriorityManager pm;
   assertReq(settle(pm, 2000, 0, 3000, true, true, false, false, false,
@@ -128,6 +146,16 @@ void test_fault_latched_event_on_lock_low_to_high(void) {
   TEST_ASSERT_EQUAL_UINT8(1, countLockoutEvents(pm.eventHistory(),
                                                 LoadIndex::P2,
                                                 LockoutEventType::FAULT_LATCHED));
+  const EventRing& ring = pm.eventHistory();
+  bool found = false;
+  for (uint8_t i = 0; i < ring.count; i++) {
+    if (ring.records[i].load == LoadIndex::P2 &&
+        ring.records[i].type == LockoutEventType::FAULT_LATCHED) {
+      TEST_ASSERT_EQUAL_UINT32(3100, ring.records[i].timestampMs);
+      found = true;
+    }
+  }
+  TEST_ASSERT_TRUE(found);
   pm.evaluate(makeInput(3200, 2000, true, true, false, true));
   pm.evaluate(makeInput(3300, 2000, true, true, false, true));
   TEST_ASSERT_EQUAL_UINT8(1, countLockoutEvents(pm.eventHistory(),
@@ -378,6 +406,100 @@ void test_rearm_uses_shed_threshold_not_restore(void) {
   assertReq(shed, false, false, false);
 }
 
+void test_p1_restore_at_183_after_184(void) {
+  PriorityManager pm184;
+  settle(pm184, 100);
+  pm184.evaluate(makeInput(3100, 184));
+  PriorityDecision d = pm184.evaluate(makeInput(3200, 183));
+  TEST_ASSERT_FALSE(d.reqOn[0]);
+  d = pm184.evaluate(makeInput(5099, 183));
+  TEST_ASSERT_FALSE(d.reqOn[0]);
+  d = pm184.evaluate(makeInput(5100, 183));
+  TEST_ASSERT_TRUE(d.reqOn[0]);
+
+  PriorityManager pm183;
+  settle(pm183, 100);
+  pm183.evaluate(makeInput(3100, 183));
+  TEST_ASSERT_FALSE(pm183.evaluate(makeInput(5099, 183)).reqOn[0]);
+  TEST_ASSERT_TRUE(pm183.evaluate(makeInput(5100, 183)).reqOn[0]);
+
+  PriorityManager pm182;
+  settle(pm182, 100);
+  for (uint32_t t = 3100; t <= 5200; t += 100) {
+    TEST_ASSERT_FALSE(pm182.evaluate(makeInput(t, 182)).reqOn[0]);
+  }
+}
+
+void test_startup_disarm_reports_startup_disarmed_reason(void) {
+  PriorityManager pm;
+  bool bootLock[3] = {true, false, false};
+  pm.seedStartupLockout(0, bootLock);
+  bool startupDisarmed = false;
+  bool lockoutHigh = false;
+  applyMainBoundary(bootLock[0], true, startupDisarmed, lockoutHigh);
+  PriorityDecision d = pm.evaluate(makeInput(100, 2000, true, true,
+                                             lockoutHigh, false, false,
+                                             startupDisarmed, false, false));
+  TEST_ASSERT_EQUAL(DisconnectReason::STARTUP_DISARMED, d.disconnectReason[0]);
+  TEST_ASSERT_EQUAL_UINT8(0, countLockoutEvents(pm.eventHistory(),
+                                                LoadIndex::P1,
+                                                LockoutEventType::FAULT_LATCHED));
+  TEST_ASSERT_EQUAL_UINT8(1, countLockoutEvents(pm.eventHistory(),
+                                                LoadIndex::P1,
+                                                LockoutEventType::STARTUP_DISARMED));
+}
+
+void test_second_hardware_lock_after_rearm_classified_as_fault_latched(void) {
+  PriorityManager pm;
+  bool bootLock[3] = {true, false, false};
+  pm.seedStartupLockout(0, bootLock);
+
+  bool startupDisarmed = false;
+  bool lockoutHigh = false;
+  applyMainBoundary(bootLock[0], true, startupDisarmed, lockoutHigh);
+  PriorityDecision d = pm.evaluate(makeInput(100, 2000, true, true,
+                                             lockoutHigh, false, false,
+                                             startupDisarmed, false, false));
+  TEST_ASSERT_EQUAL(DisconnectReason::STARTUP_DISARMED, d.disconnectReason[0]);
+
+  applyMainBoundary(bootLock[0], false, startupDisarmed, lockoutHigh);
+  d = pm.evaluate(makeInput(200, 2000, true, true,
+                            lockoutHigh, false, false,
+                            startupDisarmed, false, false));
+  TEST_ASSERT_EQUAL(DisconnectReason::NONE, d.disconnectReason[0]);
+
+  applyMainBoundary(bootLock[0], true, startupDisarmed, lockoutHigh);
+  d = pm.evaluate(makeInput(300, 2000, true, true,
+                            lockoutHigh, false, false,
+                            startupDisarmed, false, false));
+  TEST_ASSERT_EQUAL(DisconnectReason::LOCKOUT, d.disconnectReason[0]);
+  TEST_ASSERT_EQUAL_UINT8(1, countLockoutEvents(pm.eventHistory(),
+                                                LoadIndex::P1,
+                                                LockoutEventType::FAULT_LATCHED));
+  const EventRing& ring = pm.eventHistory();
+  bool found = false;
+  for (uint8_t i = 0; i < ring.count; i++) {
+    if (ring.records[i].load == LoadIndex::P1 &&
+        ring.records[i].type == LockoutEventType::FAULT_LATCHED) {
+      TEST_ASSERT_EQUAL_UINT32(300, ring.records[i].timestampMs);
+      found = true;
+    }
+  }
+  TEST_ASSERT_TRUE(found);
+
+  applyMainBoundary(bootLock[0], false, startupDisarmed, lockoutHigh);
+  d = pm.evaluate(makeInput(400, 2000, true, true,
+                            lockoutHigh, false, false,
+                            startupDisarmed, false, false));
+  TEST_ASSERT_EQUAL(DisconnectReason::NONE, d.disconnectReason[0]);
+  TEST_ASSERT_EQUAL_UINT8(1, countLockoutEvents(pm.eventHistory(),
+                                                LoadIndex::P1,
+                                                LockoutEventType::STARTUP_DISARMED));
+  TEST_ASSERT_EQUAL_UINT8(1, countLockoutEvents(pm.eventHistory(),
+                                                LoadIndex::P1,
+                                                LockoutEventType::FAULT_LATCHED));
+}
+
 void test_operating_mode_matches_section_11(void) {
   PriorityManager pm;
   TEST_ASSERT_EQUAL(OperatingMode::NORMAL,
@@ -406,6 +528,8 @@ int main(void) {
   RUN_TEST(test_avail_zero_all_off);
   RUN_TEST(test_all_locked_all_off);
   RUN_TEST(test_p1_p2_locked_p3_only);
+  RUN_TEST(test_p1_p3_locked_p2_only);
+  RUN_TEST(test_p2_p3_locked_p1_only);
   RUN_TEST(test_startup_disarmed_p1);
   RUN_TEST(test_fault_latched_event_on_lock_low_to_high);
   RUN_TEST(test_startup_high_does_not_emit_fault_latched);
@@ -427,5 +551,8 @@ int main(void) {
   RUN_TEST(test_rearm_respects_inter_load_gap);
   RUN_TEST(test_cause_escalates_off_to_off);
   RUN_TEST(test_rearm_uses_shed_threshold_not_restore);
+  RUN_TEST(test_p1_restore_at_183_after_184);
+  RUN_TEST(test_startup_disarm_reports_startup_disarmed_reason);
+  RUN_TEST(test_second_hardware_lock_after_rearm_classified_as_fault_latched);
   return UNITY_END();
 }

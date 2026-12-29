@@ -162,6 +162,75 @@ void test_status_p3_req_off_inconsistent(void) {
                CURRENT_REQ_INCONSISTENT);
 }
 
+void test_status_p1_req_on_zero_mv_inconsistent(void) {
+  assertStatus(P1_NORMAL_ADC_MV, 0.0f, true, CURRENT_REQ_INCONSISTENT);
+}
+
+void test_status_p1_req_off_nominal_mv_inconsistent(void) {
+  assertStatus(P1_NORMAL_ADC_MV, P1_NORMAL_ADC_MV, false,
+               CURRENT_REQ_INCONSISTENT);
+}
+
+void test_status_p2_req_on_zero_mv_inconsistent(void) {
+  assertStatus(P2_NORMAL_ADC_MV, 0.0f, true, CURRENT_REQ_INCONSISTENT);
+}
+
+void test_status_p2_req_off_nominal_mv_inconsistent(void) {
+  assertStatus(P2_NORMAL_ADC_MV, P2_NORMAL_ADC_MV, false,
+               CURRENT_REQ_INCONSISTENT);
+}
+
+void test_status_p3_req_on_zero_mv_inconsistent(void) {
+  assertStatus(P3_NORMAL_ADC_MV, 0.0f, true, CURRENT_REQ_INCONSISTENT);
+}
+
+void test_status_p3_req_off_nominal_mv_inconsistent(void) {
+  assertStatus(P3_NORMAL_ADC_MV, P3_NORMAL_ADC_MV, false,
+               CURRENT_REQ_INCONSISTENT);
+}
+
+void test_adc_nonfinite_maps_to_out_of_range_status(void) {
+  const float normalMV[3] = {P1_NORMAL_ADC_MV, P2_NORMAL_ADC_MV,
+                             P3_NORMAL_ADC_MV};
+  const float badMV[3] = {std::numeric_limits<float>::quiet_NaN(),
+                          std::numeric_limits<float>::infinity(),
+                          -std::numeric_limits<float>::infinity()};
+  for (int b = 0; b < 3; b++) {
+    for (int load = 0; load < 3; load++) {
+      AdcMonitorState state;
+      adcMonitorInit(state);
+      LoadAdcReading r = adcMonitorUpdate(state, load, badMV[b]);
+      TEST_ASSERT_FALSE(r.valid);
+      TEST_ASSERT_TRUE(std::isnan(r.adcMV));
+      TEST_ASSERT_EQUAL(CURRENT_OUT_OF_RANGE,
+                        classifyCurrent(r.adcMV, false, normalMV[load]));
+      TEST_ASSERT_EQUAL(CURRENT_OUT_OF_RANGE,
+                        classifyCurrent(r.adcMV, true, normalMV[load]));
+    }
+  }
+}
+
+void test_invalid_reading_never_reports_current_valid(void) {
+  const float normalMV[3] = {P1_NORMAL_ADC_MV, P2_NORMAL_ADC_MV,
+                             P3_NORMAL_ADC_MV};
+  const float sampleMV[5] = {std::numeric_limits<float>::quiet_NaN(),
+                             std::numeric_limits<float>::infinity(),
+                             -std::numeric_limits<float>::infinity(),
+                             -100.0f, ADC_MAX_VALID_MV + 10.0f};
+  for (int s = 0; s < 5; s++) {
+    for (int load = 0; load < 3; load++) {
+      AdcMonitorState state;
+      adcMonitorInit(state);
+      LoadAdcReading r = adcMonitorUpdate(state, load, sampleMV[s]);
+      TEST_ASSERT_FALSE(r.valid);
+      TEST_ASSERT_NOT_EQUAL(CURRENT_VALID,
+                            classifyCurrent(r.adcMV, false, normalMV[load]));
+      TEST_ASSERT_NOT_EQUAL(CURRENT_VALID,
+                            classifyCurrent(r.adcMV, true, normalMV[load]));
+    }
+  }
+}
+
 int main(void) {
   UNITY_BEGIN();
   RUN_TEST(test_normal_adc_mv_to_current_ma);
@@ -182,5 +251,13 @@ int main(void) {
   RUN_TEST(test_status_p3_out_of_range);
   RUN_TEST(test_status_p3_req_on_inconsistent);
   RUN_TEST(test_status_p3_req_off_inconsistent);
+  RUN_TEST(test_status_p1_req_on_zero_mv_inconsistent);
+  RUN_TEST(test_status_p1_req_off_nominal_mv_inconsistent);
+  RUN_TEST(test_status_p2_req_on_zero_mv_inconsistent);
+  RUN_TEST(test_status_p2_req_off_nominal_mv_inconsistent);
+  RUN_TEST(test_status_p3_req_on_zero_mv_inconsistent);
+  RUN_TEST(test_status_p3_req_off_nominal_mv_inconsistent);
+  RUN_TEST(test_adc_nonfinite_maps_to_out_of_range_status);
+  RUN_TEST(test_invalid_reading_never_reports_current_valid);
   return UNITY_END();
 }
