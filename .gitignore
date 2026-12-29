@@ -27,3 +27,5 @@ results/
 
 # Local data (not for version control)
 data/
+
+*.pdf
