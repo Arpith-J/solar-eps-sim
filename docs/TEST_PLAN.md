@@ -49,6 +49,24 @@ do **not** relax 183/765/1543 to 174/728/1469 to make a vector pass.
 - [ ] Restoration delay: avail crosses restore threshold, load comes back only after 2000 ms.
 - [ ] Inter-load startup gap: P1→P2 and P2→P3 restorations are ≥ 200 ms apart.
 - [ ] Fault/battery/invalid shutdown bypasses restoration timers (immediate OFF).
+- [x] Audit GAPs closed (docs/CONFORMANCE_1_7.md):
+  - [x] `test_p1_p3_locked_p2_only` (P1+P3 locked → OFF ON OFF).
+  - [x] `test_p2_p3_locked_p1_only` (P2+P3 locked → ON OFF OFF).
+  - [x] `test_fault_latched_event_on_lock_low_to_high` asserts `timestampMs == 3100` at the exact edge tick.
+  - [x] `test_p1_restore_at_183_after_184` (183 mW restore after 2000 ms hold; 182 mW stays OFF; 184→183 starts hold at first ≥ 183).
+  - [x] `test_status_p1_req_on_zero_mv_inconsistent`, `test_status_p1_req_off_nominal_mv_inconsistent`.
+  - [x] `test_status_p2_req_on_zero_mv_inconsistent`, `test_status_p2_req_off_nominal_mv_inconsistent`.
+  - [x] `test_status_p3_req_on_zero_mv_inconsistent`, `test_status_p3_req_off_nominal_mv_inconsistent`.
+- [x] D1 / D2 regression tests:
+  - [x] `test_startup_disarm_reports_startup_disarmed_reason` (boot LOCK HIGH → `STARTUP_DISARMED` reason, 0 `FAULT_LATCHED`, 1 `STARTUP_DISARMED`).
+  - [x] `test_second_hardware_lock_after_rearm_classified_as_fault_latched` (boot disarm → rearm → runtime lock → `FAULT_LATCHED` with timestamp → rearm).
+  - [x] `test_adc_nonfinite_maps_to_out_of_range_status` (NaN, +Inf, -Inf on all 3 loads, both REQ states).
+  - [x] `test_invalid_reading_never_reports_current_valid` (any `valid == false` ADC output must never classify as `CURRENT_VALID`).
+
+### Design decision — D1 boot-disarm state and D2 non-finite ADC
+
+D1: startup-disarm classification is a state that clears on first LOCK-LOW sample; not a persistent boot flag. Second LOCK-HIGH after rearm = FAULT_LATCHED.
+D2: non-finite raw ADC → NaN → CURRENT_OUT_OF_RANGE, never CURRENT_VALID regardless of REQ state.
 
 ### Design decision — rearm bypass (§12.7 vs §14)
 
@@ -80,6 +98,8 @@ do **not** relax 183/765/1543 to 174/728/1469 to make a vector pass.
 Invalid-reading detection (§08.7) must distinguish:
 - **Out of ADC range** → sensor hardware fault.
 - **In range but inconsistent with REQ state** → wiring / load / switch fault.
+
+0 mV exact and nominal mV exact are now named tests (previously probe-confirmed): `test_status_p{1,2,3}_req_on_zero_mv_inconsistent` and `test_status_p{1,2,3}_req_off_nominal_mv_inconsistent`.
 
 ---
 
