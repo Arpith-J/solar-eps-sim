@@ -24,17 +24,18 @@ struct LoadAdcReading {
   bool valid;
 };
 
+enum CurrentStatus : uint8_t {
+  CURRENT_VALID = 0,
+  CURRENT_OUT_OF_RANGE,
+  CURRENT_REQ_INCONSISTENT
+};
+
+CurrentStatus classifyCurrent(float adc_mV, bool req_on, float normal_mV);
+
 struct AdcMonitorState {
   AdcFilter filters[3];
   AdcCalibration calibration[3];
 };
-
-enum CurrentStatus : uint8_t {
-    CURRENT_VALID = 0,
-    CURRENT_OUT_OF_RANGE,      // ADC < MIN or > MAX
-    CURRENT_REQ_INCONSISTENT   // in range but contradicts req_on state
-};
-CurrentStatus classifyCurrent(float adc_mV, bool req_on, float normal_mV);
 
 void adcFilterInit(AdcFilter& filter);
 float adcFilterPush(AdcFilter& filter, float rawMV);

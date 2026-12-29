@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include "config.h"
+#include "current_monitor.h"
 
 enum class LoadIndex : uint8_t { P1 = 0, P2 = 1, P3 = 2, COUNT = 3 };
 
@@ -32,14 +33,16 @@ enum class DisconnectReason : uint8_t {
   STARTUP_DISARMED
 };
 
-struct StartupLockoutState {
-  bool lockHigh[3];
-  LockoutEventType event[3];
+enum class SwitchingEvent : uint8_t {
+  NONE = 0,
+  SHED,
+  RESTORE
 };
 
 struct EventRecord {
   uint32_t timestampMs;
   LockoutEventType type;
+  SwitchingEvent switching;
   LoadIndex load;
 };
 
@@ -58,6 +61,7 @@ struct TelemetrySnapshot {
   float adcMV[3];
   float currentMA[3];
   bool currentValid[3];
+  CurrentStatus currentStatus[3];
   float power_mW[3];
   bool reqOn[3];
   bool lockoutHigh[3];
@@ -69,10 +73,10 @@ struct TelemetrySnapshot {
   const EventRing* eventHistory;
 };
 
-StartupLockoutState classifyStartupLockout(bool lock1, bool lock2, bool lock3);
 void eventRingInit(EventRing& ring);
 void eventRingPush(EventRing& ring, uint32_t timestampMs,
-                   LockoutEventType type, LoadIndex load);
+                   LockoutEventType type, LoadIndex load,
+                   SwitchingEvent switching = SwitchingEvent::NONE);
 bool timerElapsedMs(uint32_t nowMs, uint32_t& lastMs, uint32_t periodMs);
 
 #endif // EPS_TELEMETRY_H

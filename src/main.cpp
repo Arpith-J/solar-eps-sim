@@ -1,11 +1,13 @@
 #include <Arduino.h>
 #include "config.h"
 #include "telemetry.h"
+#include "startup_state.h"
 #include "hardware_init.h"
 #include "adc_reader.h"
 #include "current_monitor.h"
 #include "power_calc.h"
 #include "power_source.h"
+#include "priority_manager.h"
 
 #if USE_SIMULATED_POWER_SOURCE
 static SimulatedPowerSource g_simulatedPowerSource;
@@ -17,8 +19,12 @@ static PowerSource* g_powerSource = &g_livePowerSource;
 
 static TelemetrySnapshot g_telemetry{};
 static AdcMonitorState g_adcMonitor{};
-static EventRing g_eventRing{};
+static PriorityManager g_priorityManager;
 static StartupLockoutState g_startupLockout{};
+static bool g_bootLockHigh[3] = {false, false, false};
+static const uint8_t g_reqPins[3] = {P1_REQ_PIN, P2_REQ_PIN, P3_REQ_PIN};
+static const float g_normalAdcMV[3] = {P1_NORMAL_ADC_MV, P2_NORMAL_ADC_MV,
+                                       P3_NORMAL_ADC_MV};
 static uint32_t g_lastMonitorMs = 0;
 static uint32_t g_lastDisplayMs = 0;
 
@@ -44,25 +50,21 @@ void setup() {
   g_telemetry.operatingMode = deriveOperatingMode(
       g_telemetry.powerDataValid, g_telemetry.batteryOk, g_telemetry.availablePower_mW);
   g_telemetry.uptimeMs = 0;
-  g_telemetry.eventHistory = &g_eventRing;
-  eventRingInit(g_eventRing);
+  g_telemetry.eventHistory = &g_priorityManager.eventHistory();
   g_lastMonitorMs = 0;
   g_lastDisplayMs = 0;
 
-  // §12: classify LOCK HIGH at boot as STARTUP_DISARMED, not a runtime fault.
   g_startupLockout = classifyStartupLockout(bootLock[0], bootLock[1], bootLock[2]);
   for (uint8_t i = 0; i < 3; i++) {
+    g_bootLockHigh[i] = g_startupLockout.lockHigh[i];
     g_telemetry.lockoutHigh[i] = g_startupLockout.lockHigh[i];
-    g_telemetry.startupDisarmed[i] =
-        (g_startupLockout.event[i] == LockoutEventType::STARTUP_DISARMED);
-    g_telemetry.lockoutEvent[i] = g_startupLockout.event[i];
+    g_telemetry.startupDisarmed[i] = g_bootLockHigh[i];
     g_telemetry.reqOn[i] = false;
     g_telemetry.disconnectReason[i] = DisconnectReason::NONE;
-    if (g_startupLockout.event[i] == LockoutEventType::STARTUP_DISARMED) {
-      eventRingPush(g_eventRing, 0, LockoutEventType::STARTUP_DISARMED,
-                    static_cast<LoadIndex>(i));
-    }
+    g_telemetry.currentStatus[i] = CURRENT_OUT_OF_RANGE;
+    g_telemetry.currentValid[i] = false;
   }
+  g_priorityManager.seedStartupLockout(0, g_bootLockHigh);
 }
 
 void loop() {
@@ -85,7 +87,33 @@ void loop() {
     for (uint8_t i = 0; i < 3; i++) g_telemetry.power_mW[i] = calc.loadPower_mW[i];
     g_telemetry.totalConsumedPower_mW = calc.totalPower_mW;
     g_telemetry.remainingBudget_mW = calc.remainingBudget_mW;
+
+    bool lockSample[3] = {sampleLockoutHigh(0), sampleLockoutHigh(1),
+                          sampleLockoutHigh(2)};
+    for (uint8_t i = 0; i < 3; i++) {
+      g_telemetry.lockoutHigh[i] = lockSample[i];
+      g_telemetry.startupDisarmed[i] = g_bootLockHigh[i] && lockSample[i];
+    }
+
+    PriorityInput input{};
+    input.now_ms = now;
+    input.availablePower_mW = g_telemetry.availablePower_mW;
+    input.batteryOk = g_telemetry.batteryOk;
+    input.powerDataValid = g_telemetry.powerDataValid;
+    for (uint8_t i = 0; i < 3; i++) {
+      input.lockoutHigh[i] = g_telemetry.lockoutHigh[i];
+      input.startupDisarmed[i] = g_telemetry.startupDisarmed[i];
+    }
+    PriorityDecision decision = g_priorityManager.evaluate(input);
+    g_telemetry.operatingMode = decision.operatingMode;
+    for (uint8_t i = 0; i < 3; i++) {
+      g_telemetry.reqOn[i] = decision.reqOn[i];
+      g_telemetry.disconnectReason[i] = decision.disconnectReason[i];
+      digitalWrite(g_reqPins[i], g_telemetry.reqOn[i] ? HIGH : LOW);
+      g_telemetry.currentStatus[i] = classifyCurrent(
+          g_telemetry.adcMV[i], g_telemetry.reqOn[i], g_normalAdcMV[i]);
+      g_telemetry.currentValid[i] =
+          (g_telemetry.currentStatus[i] == CURRENT_VALID);
+    }
   }
-  // Control logic arrives in later work items; REQ stays LOW until valid +
-  // battery OK + available power >= threshold (§06.8, §06.9, §13).
 }

@@ -91,6 +91,77 @@ void test_invalid_readings_rejected(void) {
   TEST_ASSERT_FALSE(badIndex.valid);
 }
 
+static void assertStatus(float normalMV, float adcMV, bool reqOn,
+                         CurrentStatus expected) {
+  TEST_ASSERT_EQUAL(expected, classifyCurrent(adcMV, reqOn, normalMV));
+}
+
+void test_status_p1_valid(void) {
+  assertStatus(P1_NORMAL_ADC_MV, P1_NORMAL_ADC_MV, true, CURRENT_VALID);
+  assertStatus(P1_NORMAL_ADC_MV, 0.1f * P1_NORMAL_ADC_MV, true, CURRENT_VALID);
+  assertStatus(P1_NORMAL_ADC_MV, 0.0f, false, CURRENT_VALID);
+  assertStatus(P1_NORMAL_ADC_MV, 0.1f * P1_NORMAL_ADC_MV, false, CURRENT_VALID);
+}
+
+void test_status_p1_out_of_range(void) {
+  assertStatus(P1_NORMAL_ADC_MV, -1.0f, false, CURRENT_OUT_OF_RANGE);
+  assertStatus(P1_NORMAL_ADC_MV, ADC_MAX_VALID_MV + 1.0f, true, CURRENT_OUT_OF_RANGE);
+}
+
+void test_status_p1_req_on_inconsistent(void) {
+  assertStatus(P1_NORMAL_ADC_MV, 0.05f * P1_NORMAL_ADC_MV, true,
+               CURRENT_REQ_INCONSISTENT);
+}
+
+void test_status_p1_req_off_inconsistent(void) {
+  assertStatus(P1_NORMAL_ADC_MV, 0.5f * P1_NORMAL_ADC_MV, false,
+               CURRENT_REQ_INCONSISTENT);
+}
+
+void test_status_p2_valid(void) {
+  assertStatus(P2_NORMAL_ADC_MV, P2_NORMAL_ADC_MV, true, CURRENT_VALID);
+  assertStatus(P2_NORMAL_ADC_MV, 0.1f * P2_NORMAL_ADC_MV, true, CURRENT_VALID);
+  assertStatus(P2_NORMAL_ADC_MV, 0.0f, false, CURRENT_VALID);
+  assertStatus(P2_NORMAL_ADC_MV, 0.1f * P2_NORMAL_ADC_MV, false, CURRENT_VALID);
+}
+
+void test_status_p2_out_of_range(void) {
+  assertStatus(P2_NORMAL_ADC_MV, -1.0f, false, CURRENT_OUT_OF_RANGE);
+  assertStatus(P2_NORMAL_ADC_MV, ADC_MAX_VALID_MV + 1.0f, true, CURRENT_OUT_OF_RANGE);
+}
+
+void test_status_p2_req_on_inconsistent(void) {
+  assertStatus(P2_NORMAL_ADC_MV, 0.05f * P2_NORMAL_ADC_MV, true,
+               CURRENT_REQ_INCONSISTENT);
+}
+
+void test_status_p2_req_off_inconsistent(void) {
+  assertStatus(P2_NORMAL_ADC_MV, 0.5f * P2_NORMAL_ADC_MV, false,
+               CURRENT_REQ_INCONSISTENT);
+}
+
+void test_status_p3_valid(void) {
+  assertStatus(P3_NORMAL_ADC_MV, P3_NORMAL_ADC_MV, true, CURRENT_VALID);
+  assertStatus(P3_NORMAL_ADC_MV, 0.1f * P3_NORMAL_ADC_MV, true, CURRENT_VALID);
+  assertStatus(P3_NORMAL_ADC_MV, 0.0f, false, CURRENT_VALID);
+  assertStatus(P3_NORMAL_ADC_MV, 0.1f * P3_NORMAL_ADC_MV, false, CURRENT_VALID);
+}
+
+void test_status_p3_out_of_range(void) {
+  assertStatus(P3_NORMAL_ADC_MV, -1.0f, false, CURRENT_OUT_OF_RANGE);
+  assertStatus(P3_NORMAL_ADC_MV, ADC_MAX_VALID_MV + 1.0f, true, CURRENT_OUT_OF_RANGE);
+}
+
+void test_status_p3_req_on_inconsistent(void) {
+  assertStatus(P3_NORMAL_ADC_MV, 0.05f * P3_NORMAL_ADC_MV, true,
+               CURRENT_REQ_INCONSISTENT);
+}
+
+void test_status_p3_req_off_inconsistent(void) {
+  assertStatus(P3_NORMAL_ADC_MV, 0.5f * P3_NORMAL_ADC_MV, false,
+               CURRENT_REQ_INCONSISTENT);
+}
+
 int main(void) {
   UNITY_BEGIN();
   RUN_TEST(test_normal_adc_mv_to_current_ma);
@@ -99,5 +170,17 @@ int main(void) {
   RUN_TEST(test_calibration_from_reference_current);
   RUN_TEST(test_config_linear_fit_applied);
   RUN_TEST(test_invalid_readings_rejected);
+  RUN_TEST(test_status_p1_valid);
+  RUN_TEST(test_status_p1_out_of_range);
+  RUN_TEST(test_status_p1_req_on_inconsistent);
+  RUN_TEST(test_status_p1_req_off_inconsistent);
+  RUN_TEST(test_status_p2_valid);
+  RUN_TEST(test_status_p2_out_of_range);
+  RUN_TEST(test_status_p2_req_on_inconsistent);
+  RUN_TEST(test_status_p2_req_off_inconsistent);
+  RUN_TEST(test_status_p3_valid);
+  RUN_TEST(test_status_p3_out_of_range);
+  RUN_TEST(test_status_p3_req_on_inconsistent);
+  RUN_TEST(test_status_p3_req_off_inconsistent);
   return UNITY_END();
 }

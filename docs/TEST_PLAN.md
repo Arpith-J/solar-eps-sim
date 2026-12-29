@@ -50,6 +50,19 @@ do **not** relax 183/765/1543 to 174/728/1469 to make a vector pass.
 - [ ] Inter-load startup gap: P1→P2 and P2→P3 restorations are ≥ 200 ms apart.
 - [ ] Fault/battery/invalid shutdown bypasses restoration timers (immediate OFF).
 
+### Design decision — rearm bypass (§12.7 vs §14)
+
+§12.7 ("Recheck available power and battery permission before restoring the load") is a gate re-check on a discrete human rearm action, not a 2 s stability hold. §14's 2000 ms hold + 5% margin exists to suppress chatter when available power fluctuates around a threshold. Restoration therefore depends on `ShedCause`:
+
+| Cause | Restoration threshold | Hold time | Inter-load gap |
+|---|---|---|---|
+| `POWER_SHORTAGE` (and `NONE` before first shed) | 183 / 765 / 1543 mW (§14 5% margin) | 2000 ms (starts once avail ≥ restore threshold; resets if avail dips below) | 200 ms |
+| `LOCKOUT`, `STARTUP_DISARMED`, `HARD_GATE` | 174 / 728 / 1469 mW (§13 exact) | 0 ms | 200 ms |
+
+- The 200 ms inter-load gap applies to **all** restoration paths, including hardware rearm, because it is a hardware inrush/staggering requirement — not bypassed for any cause.
+- Shutdown remains immediate for hard gates / LOCK (§14 last paragraph). `ShedCause` escalates on OFF→OFF as well as ON→OFF (e.g. LOCK asserting while already shed for `POWER_SHORTAGE` switches the cause to `LOCKOUT`); covered by `test_cause_escalates_off_to_off`.
+- §19 bench test: "P1 rearmed with avail = 180 mW (between 174 and 183) → P1 comes ON within 1 tick, not after 2000 ms."
+
 ---
 
 ## 4. §08 current monitoring tests

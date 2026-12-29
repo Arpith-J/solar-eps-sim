@@ -1,6 +1,17 @@
 #include <cmath>
 #include "current_monitor.h"
 
+CurrentStatus classifyCurrent(float adc_mV, bool req_on, float normal_mV) {
+  if (!std::isfinite(adc_mV) || !std::isfinite(normal_mV) ||
+      adc_mV < ADC_MIN_VALID_MV || adc_mV > ADC_MAX_VALID_MV) {
+    return CURRENT_OUT_OF_RANGE;
+  }
+  const float threshold = 0.1f * normal_mV;
+  if (req_on && adc_mV < threshold) return CURRENT_REQ_INCONSISTENT;
+  if (!req_on && adc_mV > threshold) return CURRENT_REQ_INCONSISTENT;
+  return CURRENT_VALID;
+}
+
 void adcFilterInit(AdcFilter& filter) {
   filter.head = 0;
   filter.count = 0;
