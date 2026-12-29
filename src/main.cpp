@@ -4,6 +4,7 @@
 #include "hardware_init.h"
 #include "adc_reader.h"
 #include "current_monitor.h"
+#include "power_calc.h"
 #include "power_source.h"
 
 #if USE_SIMULATED_POWER_SOURCE
@@ -39,8 +40,11 @@ void setup() {
   // §10 / §18: PowerSource init. Defaults: Power_Data_Valid=0, Battery_OK=0.
   g_telemetry.powerDataValid = g_powerSource->validatePowerData();
   g_telemetry.batteryOk = g_powerSource->readBatteryStatus();
-  g_telemetry.availablePowerMW = g_powerSource->readAvailablePower_mW();
+  g_telemetry.availablePower_mW = g_powerSource->readAvailablePower_mW();
+  g_telemetry.operatingMode = deriveOperatingMode(
+      g_telemetry.powerDataValid, g_telemetry.batteryOk, g_telemetry.availablePower_mW);
   g_telemetry.uptimeMs = 0;
+  g_telemetry.eventHistory = &g_eventRing;
   eventRingInit(g_eventRing);
   g_lastMonitorMs = 0;
   g_lastDisplayMs = 0;
@@ -48,9 +52,12 @@ void setup() {
   // §12: classify LOCK HIGH at boot as STARTUP_DISARMED, not a runtime fault.
   g_startupLockout = classifyStartupLockout(bootLock[0], bootLock[1], bootLock[2]);
   for (uint8_t i = 0; i < 3; i++) {
-    g_telemetry.lockHigh[i] = g_startupLockout.lockHigh[i];
+    g_telemetry.lockoutHigh[i] = g_startupLockout.lockHigh[i];
+    g_telemetry.startupDisarmed[i] =
+        (g_startupLockout.event[i] == LockoutEventType::STARTUP_DISARMED);
     g_telemetry.lockoutEvent[i] = g_startupLockout.event[i];
-    g_telemetry.req[i] = false;
+    g_telemetry.reqOn[i] = false;
+    g_telemetry.disconnectReason[i] = DisconnectReason::NONE;
     if (g_startupLockout.event[i] == LockoutEventType::STARTUP_DISARMED) {
       eventRingPush(g_eventRing, 0, LockoutEventType::STARTUP_DISARMED,
                     static_cast<LoadIndex>(i));
@@ -64,13 +71,20 @@ void loop() {
   if (timerElapsedMs(now, g_lastMonitorMs, POWER_MONITOR_INTERVAL_MS)) {
     g_telemetry.powerDataValid = g_powerSource->validatePowerData();
     g_telemetry.batteryOk = g_powerSource->readBatteryStatus();
-    g_telemetry.availablePowerMW = g_powerSource->readAvailablePower_mW();
+    g_telemetry.availablePower_mW = g_powerSource->readAvailablePower_mW();
+    g_telemetry.operatingMode = deriveOperatingMode(
+        g_telemetry.powerDataValid, g_telemetry.batteryOk, g_telemetry.availablePower_mW);
     for (uint8_t i = 0; i < 3; i++) {
       LoadAdcReading r = adcMonitorUpdate(g_adcMonitor, i, readRawAdcMilliVolts(i));
       g_telemetry.adcMV[i] = r.adcMV;
       g_telemetry.currentMA[i] = r.currentMA;
       g_telemetry.currentValid[i] = r.valid;
     }
+    PowerCalculation calc = calculateLoadPower(g_telemetry.currentMA,
+                                               g_telemetry.availablePower_mW);
+    for (uint8_t i = 0; i < 3; i++) g_telemetry.power_mW[i] = calc.loadPower_mW[i];
+    g_telemetry.totalConsumedPower_mW = calc.totalPower_mW;
+    g_telemetry.remainingBudget_mW = calc.remainingBudget_mW;
   }
   // Control logic arrives in later work items; REQ stays LOW until valid +
   // battery OK + available power >= threshold (§06.8, §06.9, §13).

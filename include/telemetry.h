@@ -12,6 +12,26 @@ enum class LockoutEventType : uint8_t {
   FAULT_LATCHED
 };
 
+// §11 operating-condition table only; no other states.
+enum class OperatingMode : uint8_t {
+  NORMAL = 0,
+  POWER_SHORTAGE_MODERATE,
+  POWER_SHORTAGE_SEVERE,
+  INSUFFICIENT_POWER,
+  BATTERY_CUTOFF,
+  INVALID_POWER_DATA
+};
+
+// §15 item 12: reason for each load disconnection.
+enum class DisconnectReason : uint8_t {
+  NONE = 0,
+  POWER_SHORTAGE,
+  LOCKOUT,
+  BATTERY_CUTOFF,
+  INVALID_DATA,
+  STARTUP_DISARMED
+};
+
 struct StartupLockoutState {
   bool lockHigh[3];
   LockoutEventType event[3];
@@ -31,15 +51,22 @@ struct EventRing {
 
 struct TelemetrySnapshot {
   uint32_t uptimeMs;
-  bool powerDataValid;
+  int32_t availablePower_mW;
   bool batteryOk;
-  int32_t availablePowerMW;
+  bool powerDataValid;
+  OperatingMode operatingMode;
   float adcMV[3];
   float currentMA[3];
   bool currentValid[3];
-  bool lockHigh[3];
+  float power_mW[3];
+  bool reqOn[3];
+  bool lockoutHigh[3];
+  bool startupDisarmed[3];
   LockoutEventType lockoutEvent[3];
-  bool req[3];
+  DisconnectReason disconnectReason[3];
+  float totalConsumedPower_mW;
+  float remainingBudget_mW;
+  const EventRing* eventHistory;
 };
 
 StartupLockoutState classifyStartupLockout(bool lock1, bool lock2, bool lock3);
