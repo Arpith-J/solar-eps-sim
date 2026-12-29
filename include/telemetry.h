@@ -34,6 +34,9 @@ struct TelemetrySnapshot {
   bool powerDataValid;
   bool batteryOk;
   int32_t availablePowerMW;
+  float adcMV[3];
+  float currentMA[3];
+  bool currentValid[3];
   bool lockHigh[3];
   LockoutEventType lockoutEvent[3];
   bool req[3];

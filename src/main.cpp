@@ -2,6 +2,8 @@
 #include "config.h"
 #include "telemetry.h"
 #include "hardware_init.h"
+#include "adc_reader.h"
+#include "current_monitor.h"
 #include "power_source.h"
 
 #if USE_SIMULATED_POWER_SOURCE
@@ -13,6 +15,7 @@ static PowerSource* g_powerSource = &g_livePowerSource;
 #endif
 
 static TelemetrySnapshot g_telemetry{};
+static AdcMonitorState g_adcMonitor{};
 static EventRing g_eventRing{};
 static StartupLockoutState g_startupLockout{};
 static uint32_t g_lastMonitorMs = 0;
@@ -28,6 +31,8 @@ void setup() {
   initLockoutInputs();
   bool bootLock[3] = {sampleLockoutHigh(0), sampleLockoutHigh(1), sampleLockoutHigh(2)};
   initAdcInputs();
+  initAdcHardware();
+  adcMonitorInit(g_adcMonitor);
 
   Serial.begin(SERIAL_BAUD_HZ);
 
@@ -60,6 +65,12 @@ void loop() {
     g_telemetry.powerDataValid = g_powerSource->validatePowerData();
     g_telemetry.batteryOk = g_powerSource->readBatteryStatus();
     g_telemetry.availablePowerMW = g_powerSource->readAvailablePower_mW();
+    for (uint8_t i = 0; i < 3; i++) {
+      LoadAdcReading r = adcMonitorUpdate(g_adcMonitor, i, readRawAdcMilliVolts(i));
+      g_telemetry.adcMV[i] = r.adcMV;
+      g_telemetry.currentMA[i] = r.currentMA;
+      g_telemetry.currentValid[i] = r.valid;
+    }
   }
   // Control logic arrives in later work items; REQ stays LOW until valid +
   // battery OK + available power >= threshold (§06.8, §06.9, §13).
