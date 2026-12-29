@@ -122,6 +122,11 @@
 // Defaults identity until §19 step 8 calibration is performed.
 // Procedure: with a known reference load (or inline ammeter), record ADC mV at
 // two known currents (e.g. 0 mA and nominal), solve a and b, and paste here.
+// DOC DISCREPANCY: §02 stated currents (52.47 / 110.79 / 49.39 mA) do not
+// equal V/R at the stated nominal voltages and resistances (48.53 / 106.38 /
+// 45.45 mA). Treat the stated currents as authoritative — they are what the
+// ADC will measure and what §09 power calc uses. Do not "correct" to V/R.
+
 #define P1_CAL_GAIN 1.0f
 #define P1_CAL_OFFSET_MA 0.0f
 #define P2_CAL_GAIN 1.0f
