@@ -112,6 +112,7 @@
 #define RESTORATION_POWER_MARGIN_PCT 5.0f
 #define INTER_LOAD_STARTUP_GAP_MS    200
 #define ADC_FILTER_WINDOW            16  // doc silent on window size
+#define CURRENT_DEADBAND_FRAC        0.1f // provisional; §08.8 unspecified
 
 // ADC validity limits (provisional; INA301 normal range ~99-222 mV at 0 dB attenuation)
 #define ADC_ZERO_OFFSET_MV           0.0f

@@ -46,8 +46,10 @@ struct EventRecord {
   LoadIndex load;
 };
 
+#define EVENT_RING_CAPACITY 16
+
 struct EventRing {
-  EventRecord records[16];
+  EventRecord records[EVENT_RING_CAPACITY];
   uint8_t head;
   uint8_t count;
 };
@@ -66,7 +68,6 @@ struct TelemetrySnapshot {
   bool reqOn[3];
   bool lockoutHigh[3];
   bool startupDisarmed[3];
-  LockoutEventType lockoutEvent[3];
   DisconnectReason disconnectReason[3];
   float totalConsumedPower_mW;
   float remainingBudget_mW;

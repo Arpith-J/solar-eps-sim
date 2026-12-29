@@ -1,4 +1,5 @@
 #include <cmath>
+#include <limits>
 #include "current_monitor.h"
 
 CurrentStatus classifyCurrent(float adc_mV, bool req_on, float normal_mV) {
@@ -6,7 +7,7 @@ CurrentStatus classifyCurrent(float adc_mV, bool req_on, float normal_mV) {
       adc_mV < ADC_MIN_VALID_MV || adc_mV > ADC_MAX_VALID_MV) {
     return CURRENT_OUT_OF_RANGE;
   }
-  const float threshold = 0.1f * normal_mV;
+  const float threshold = CURRENT_DEADBAND_FRAC * normal_mV;
   if (req_on && adc_mV < threshold) return CURRENT_REQ_INCONSISTENT;
   if (!req_on && adc_mV > threshold) return CURRENT_REQ_INCONSISTENT;
   return CURRENT_VALID;
@@ -67,7 +68,7 @@ float adcMonitorCalibrateFromReference(AdcMonitorState& state, uint8_t loadIndex
 
 LoadAdcReading adcMonitorUpdate(AdcMonitorState& state, uint8_t loadIndex,
                                 float rawMV) {
-  LoadAdcReading reading{0.0f, 0.0f, false};
+  LoadAdcReading reading{std::numeric_limits<float>::quiet_NaN(), 0.0f, false};
   if (loadIndex >= 3 || !std::isfinite(rawMV)) return reading;
 
   float filteredMV = adcFilterPush(state.filters[loadIndex], rawMV);
@@ -76,12 +77,14 @@ LoadAdcReading adcMonitorUpdate(AdcMonitorState& state, uint8_t loadIndex,
   reading.adcMV = correctedMV;
   if (!std::isfinite(correctedMV) ||
       correctedMV < ADC_MIN_VALID_MV || correctedMV > ADC_MAX_VALID_MV) {
+    reading.adcMV = std::numeric_limits<float>::quiet_NaN();
     return reading;
   }
   float measuredMA = correctedMV / IS_MV_PER_MA;
   reading.currentMA = cal.gain * measuredMA + cal.offsetMA;
   if (!std::isfinite(reading.currentMA)) {
     reading.currentMA = 0.0f;
+    reading.adcMV = std::numeric_limits<float>::quiet_NaN();
     return reading;
   }
   reading.valid = true;

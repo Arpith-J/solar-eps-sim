@@ -2,6 +2,7 @@
 #include "config.h"
 #include "telemetry.h"
 #include "startup_state.h"
+#include "lock_input_mapper.h"
 #include "hardware_init.h"
 #include "adc_reader.h"
 #include "current_monitor.h"
@@ -21,6 +22,7 @@ static TelemetrySnapshot g_telemetry{};
 static AdcMonitorState g_adcMonitor{};
 static PriorityManager g_priorityManager;
 static StartupLockoutState g_startupLockout{};
+static LockInputMapper g_lockInputMapper{};
 static bool g_bootLockHigh[3] = {false, false, false};
 static const uint8_t g_reqPins[3] = {P1_REQ_PIN, P2_REQ_PIN, P3_REQ_PIN};
 static const float g_normalAdcMV[3] = {P1_NORMAL_ADC_MV, P2_NORMAL_ADC_MV,
@@ -65,6 +67,7 @@ void setup() {
     g_telemetry.currentValid[i] = false;
   }
   g_priorityManager.seedStartupLockout(0, g_bootLockHigh);
+  lockInputMapperInit(g_lockInputMapper, g_bootLockHigh);
 }
 
 void loop() {
@@ -76,11 +79,13 @@ void loop() {
     g_telemetry.availablePower_mW = g_powerSource->readAvailablePower_mW();
     g_telemetry.operatingMode = deriveOperatingMode(
         g_telemetry.powerDataValid, g_telemetry.batteryOk, g_telemetry.availablePower_mW);
+    bool adcValid[3] = {false, false, false};
     for (uint8_t i = 0; i < 3; i++) {
       LoadAdcReading r = adcMonitorUpdate(g_adcMonitor, i, readRawAdcMilliVolts(i));
       g_telemetry.adcMV[i] = r.adcMV;
       g_telemetry.currentMA[i] = r.currentMA;
       g_telemetry.currentValid[i] = r.valid;
+      adcValid[i] = r.valid;
     }
     PowerCalculation calc = calculateLoadPower(g_telemetry.currentMA,
                                                g_telemetry.availablePower_mW);
@@ -90,9 +95,13 @@ void loop() {
 
     bool lockSample[3] = {sampleLockoutHigh(0), sampleLockoutHigh(1),
                           sampleLockoutHigh(2)};
+    bool startupDisarmed[3] = {false, false, false};
+    bool mappedLockoutHigh[3] = {false, false, false};
+    lockInputMapperUpdate(g_lockInputMapper, lockSample, startupDisarmed,
+                          mappedLockoutHigh);
     for (uint8_t i = 0; i < 3; i++) {
       g_telemetry.lockoutHigh[i] = lockSample[i];
-      g_telemetry.startupDisarmed[i] = g_bootLockHigh[i] && lockSample[i];
+      g_telemetry.startupDisarmed[i] = startupDisarmed[i];
     }
 
     PriorityInput input{};
@@ -101,8 +110,8 @@ void loop() {
     input.batteryOk = g_telemetry.batteryOk;
     input.powerDataValid = g_telemetry.powerDataValid;
     for (uint8_t i = 0; i < 3; i++) {
-      input.lockoutHigh[i] = g_telemetry.lockoutHigh[i];
-      input.startupDisarmed[i] = g_telemetry.startupDisarmed[i];
+      input.lockoutHigh[i] = mappedLockoutHigh[i];
+      input.startupDisarmed[i] = startupDisarmed[i];
     }
     PriorityDecision decision = g_priorityManager.evaluate(input);
     g_telemetry.operatingMode = decision.operatingMode;
@@ -110,8 +119,10 @@ void loop() {
       g_telemetry.reqOn[i] = decision.reqOn[i];
       g_telemetry.disconnectReason[i] = decision.disconnectReason[i];
       digitalWrite(g_reqPins[i], g_telemetry.reqOn[i] ? HIGH : LOW);
-      g_telemetry.currentStatus[i] = classifyCurrent(
-          g_telemetry.adcMV[i], g_telemetry.reqOn[i], g_normalAdcMV[i]);
+      g_telemetry.currentStatus[i] = adcValid[i]
+          ? classifyCurrent(g_telemetry.adcMV[i], g_telemetry.reqOn[i],
+                            g_normalAdcMV[i])
+          : CURRENT_OUT_OF_RANGE;
       g_telemetry.currentValid[i] =
           (g_telemetry.currentStatus[i] == CURRENT_VALID);
     }
