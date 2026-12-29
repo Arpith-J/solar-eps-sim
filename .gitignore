@@ -1,3 +1,6 @@
+# PlatformIO build output
+.pio/
+
 # Virtual environment
 venv/
 env/
