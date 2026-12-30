@@ -32,8 +32,34 @@ PriorityManager::PriorityManager()
       restoreCandidateSinceMs_{0, 0, 0},
       shedCause_{ShedCause::NONE, ShedCause::NONE, ShedCause::NONE},
       lastStartupValid_(false),
-      lastStartupMs_(0) {
+      lastStartupMs_(0),
+      lastNowMs_(0),
+      gapBlocked_{false, false, false} {
   eventRingInit(events_);
+}
+
+RestoreTimerState PriorityManager::restoreTimerState(uint8_t load) const {
+  RestoreTimerState state{false, 0, false, 0};
+  if (load >= 3) return state;
+  if (restoreCandidateActive_[load]) {
+    const uint32_t elapsed = (lastNowMs_ >= restoreCandidateSinceMs_[load])
+        ? static_cast<uint32_t>(lastNowMs_ - restoreCandidateSinceMs_[load])
+        : 0U;
+    if (elapsed < LOAD_RESTORATION_DELAY_MS) {
+      state.holdActive = true;
+      state.holdRemainingMs = LOAD_RESTORATION_DELAY_MS - elapsed;
+    }
+  }
+  if (gapBlocked_[load]) {
+    const uint32_t elapsed = (lastNowMs_ >= lastStartupMs_)
+        ? static_cast<uint32_t>(lastNowMs_ - lastStartupMs_)
+        : 0U;
+    if (elapsed < INTER_LOAD_STARTUP_GAP_MS) {
+      state.gapActive = true;
+      state.gapRemainingMs = INTER_LOAD_STARTUP_GAP_MS - elapsed;
+    }
+  }
+  return state;
 }
 
 void PriorityManager::seedStartupLockout(uint32_t timestampMs,
@@ -51,6 +77,7 @@ void PriorityManager::seedStartupLockout(uint32_t timestampMs,
 
 PriorityDecision PriorityManager::evaluate(const PriorityInput& input) {
   PriorityDecision decision{};
+  lastNowMs_ = input.now_ms;
   const float shedThreshold[3] = {
       static_cast<float>(P1_AVAIL_THRESHOLD_MW),
       static_cast<float>(P2_AVAIL_THRESHOLD_MW),
@@ -140,10 +167,12 @@ PriorityDecision PriorityManager::evaluate(const PriorityInput& input) {
   }
 
   for (uint8_t i = 0; i < 3; i++) {
+    gapBlocked_[i] = false;
     if (!restoreEligible[i]) continue;
     if (lastStartupValid_ &&
         static_cast<uint32_t>(input.now_ms - lastStartupMs_) <
             INTER_LOAD_STARTUP_GAP_MS) {
+      gapBlocked_[i] = true;
       break;
     }
     decision.reqOn[i] = true;

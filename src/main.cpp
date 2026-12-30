@@ -9,6 +9,9 @@
 #include "power_calc.h"
 #include "power_source.h"
 #include "priority_manager.h"
+#include "reporter_format.h"
+#include "serial_command_parser.h"
+#include "serial_reporter.h"
 
 #if USE_SIMULATED_POWER_SOURCE
 static SimulatedPowerSource g_simulatedPowerSource;
@@ -28,7 +31,16 @@ static const uint8_t g_reqPins[3] = {P1_REQ_PIN, P2_REQ_PIN, P3_REQ_PIN};
 static const float g_normalAdcMV[3] = {P1_NORMAL_ADC_MV, P2_NORMAL_ADC_MV,
                                        P3_NORMAL_ADC_MV};
 static uint32_t g_lastMonitorMs = 0;
-static uint32_t g_lastDisplayMs = 0;
+#if USE_SIMULATED_POWER_SOURCE
+static SerialCommandParser g_commandParser(
+    &g_simulatedPowerSource, &g_priorityManager.eventHistoryMutable(), true);
+#else
+static SerialCommandParser g_commandParser(
+    nullptr, &g_priorityManager.eventHistoryMutable(), false);
+#endif
+static SerialReporter g_serialReporter(&g_telemetry, &g_priorityManager);
+
+static void printStatusNow() { g_serialReporter.printNow(); }
 
 void setup() {
   // §06.5 & §06.9: set all REQ outputs LOW before ANY other init, including
@@ -54,7 +66,6 @@ void setup() {
   g_telemetry.uptimeMs = 0;
   g_telemetry.eventHistory = &g_priorityManager.eventHistory();
   g_lastMonitorMs = 0;
-  g_lastDisplayMs = 0;
 
   g_startupLockout = classifyStartupLockout(bootLock[0], bootLock[1], bootLock[2]);
   for (uint8_t i = 0; i < 3; i++) {
@@ -68,11 +79,14 @@ void setup() {
   }
   g_priorityManager.seedStartupLockout(0, g_bootLockHigh);
   lockInputMapperInit(g_lockInputMapper, g_bootLockHigh);
+  g_commandParser.syncGates(0, g_telemetry.batteryOk,
+                            g_telemetry.powerDataValid, g_telemetry.lockoutHigh);
 }
 
 void loop() {
   uint32_t now = millis();
   g_telemetry.uptimeMs = now;
+  g_commandParser.poll(Serial, printStatusNow);
   if (timerElapsedMs(now, g_lastMonitorMs, POWER_MONITOR_INTERVAL_MS)) {
     g_telemetry.powerDataValid = g_powerSource->validatePowerData();
     g_telemetry.batteryOk = g_powerSource->readBatteryStatus();
@@ -114,10 +128,16 @@ void loop() {
       input.startupDisarmed[i] = startupDisarmed[i];
     }
     PriorityDecision decision = g_priorityManager.evaluate(input);
+    g_commandParser.syncGates(now, g_telemetry.batteryOk,
+                              g_telemetry.powerDataValid, g_telemetry.lockoutHigh);
     g_telemetry.operatingMode = decision.operatingMode;
     for (uint8_t i = 0; i < 3; i++) {
-      g_telemetry.reqOn[i] = decision.reqOn[i];
-      g_telemetry.disconnectReason[i] = decision.disconnectReason[i];
+      g_telemetry.reqOn[i] =
+          g_commandParser.effectiveReqOn(i, decision.reqOn[i]);
+      g_telemetry.disconnectReason[i] =
+          (g_commandParser.manualActive(i) && g_commandParser.manualReq(i))
+              ? DisconnectReason::NONE
+              : decision.disconnectReason[i];
       digitalWrite(g_reqPins[i], g_telemetry.reqOn[i] ? HIGH : LOW);
       g_telemetry.currentStatus[i] = adcValid[i]
           ? classifyCurrent(g_telemetry.adcMV[i], g_telemetry.reqOn[i],
@@ -127,4 +147,5 @@ void loop() {
           (g_telemetry.currentStatus[i] == CURRENT_VALID);
     }
   }
+  g_serialReporter.tick(now);
 }

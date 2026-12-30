@@ -10,7 +10,14 @@ enum class LoadIndex : uint8_t { P1 = 0, P2 = 1, P3 = 2, COUNT = 3 };
 enum class LockoutEventType : uint8_t {
   NONE = 0,
   STARTUP_DISARMED,
-  FAULT_LATCHED
+  FAULT_LATCHED,
+  MANUAL_CLEARED
+};
+
+enum class ManualClearReason : uint8_t {
+  NONE = 0,
+  HARD_GATE,
+  LOCKOUT
 };
 
 // §11 operating-condition table only; no other states.
@@ -44,6 +51,7 @@ struct EventRecord {
   LockoutEventType type;
   SwitchingEvent switching;
   LoadIndex load;
+  ManualClearReason manualClearReason;
 };
 
 #define EVENT_RING_CAPACITY 16
@@ -77,7 +85,8 @@ struct TelemetrySnapshot {
 void eventRingInit(EventRing& ring);
 void eventRingPush(EventRing& ring, uint32_t timestampMs,
                    LockoutEventType type, LoadIndex load,
-                   SwitchingEvent switching = SwitchingEvent::NONE);
+                   SwitchingEvent switching = SwitchingEvent::NONE,
+                   ManualClearReason reason = ManualClearReason::NONE);
 bool timerElapsedMs(uint32_t nowMs, uint32_t& lastMs, uint32_t periodMs);
 
 #endif // EPS_TELEMETRY_H

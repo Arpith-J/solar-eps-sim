@@ -27,15 +27,24 @@ struct PriorityDecision {
   OperatingMode operatingMode;
 };
 
+struct RestoreTimerState {
+  bool holdActive;
+  uint32_t holdRemainingMs;
+  bool gapActive;
+  uint32_t gapRemainingMs;
+};
+
 class PriorityManager {
  public:
   PriorityManager();
   void seedStartupLockout(uint32_t timestampMs, const bool lockoutHigh[3]);
   PriorityDecision evaluate(const PriorityInput& input);
   const EventRing& eventHistory() const { return events_; }
+  EventRing& eventHistoryMutable() { return events_; }
   ShedCause shedCause(uint8_t index) const {
     return (index < 3) ? shedCause_[index] : ShedCause::NONE;
   }
+  RestoreTimerState restoreTimerState(uint8_t load) const;
 
  private:
   bool prevReqOn_[3];
@@ -46,6 +55,8 @@ class PriorityManager {
   ShedCause shedCause_[3];
   bool lastStartupValid_;
   uint32_t lastStartupMs_;
+  uint32_t lastNowMs_;
+  bool gapBlocked_[3];
   EventRing events_;
 };
 
