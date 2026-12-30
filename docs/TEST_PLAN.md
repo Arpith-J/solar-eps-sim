@@ -35,20 +35,24 @@ do **not** relax 183/765/1543 to 174/728/1469 to make a vector pass.
 
 ## 3. Additional decision tests (§11 "Additional tests", §17)
 
-- [ ] Available power = 0 → all OFF.
-- [ ] All three loads locked → all OFF.
-- [ ] Multiple simultaneous lockouts (P1+P2, P1+P3, P2+P3) → matching §12 table.
-- [ ] ESP32 restart → REQ stays LOW until valid + battery OK + avail ≥ threshold (§06.9).
-- [ ] LOCK HIGH at boot → `STARTUP_DISARMED` event, not `FAULT_LATCHED`.
-- [ ] LOCK LOW→HIGH after boot → `FAULT_LATCHED` with timestamp, other eligible loads continue.
-- [ ] `Power_Data_Valid = 0` → all OFF, immediate (no restoration timer delay).
-- [ ] `Battery_OK = 0` during operation → all OFF, immediate.
-- [ ] Manual rearm (LOCK LOW via hardware button) → load re-eligible only after valid power + battery re-check.
-- [ ] Oscillation: avail 728 ± 10 mW for 10 s → P2 must not chatter. Stays shed at 738 (below 765), restores only at ≥ 765 held for full 2000 ms.
-- [ ] Same oscillation check at 174/183 (P1) and 1469/1543 (P3).
-- [ ] Restoration delay: avail crosses restore threshold, load comes back only after 2000 ms.
-- [ ] Inter-load startup gap: P1→P2 and P2→P3 restorations are ≥ 200 ms apart.
-- [ ] Fault/battery/invalid shutdown bypasses restoration timers (immediate OFF).
+Every bullet maps to a named test (`pio test -e native`). `test/test_loop_body/`
+drives `initLoopBody()` + `runLoopTick()` with injected clock, ADC, LOCK, and
+command sources, covering main.cpp's end-to-end wiring.
+
+- [x] Available power = 0 → all OFF: `test_avail_zero_all_off`; end-to-end `test_serial_command_manual_override_works_when_gates_ok` (initial 0 mW phase).
+- [x] All three loads locked → all OFF: `test_all_locked_all_off`.
+- [x] Multiple simultaneous lockouts (P1+P2, P1+P3, P2+P3) → matching §12 table: `test_p1_p2_locked_p3_only`, `test_p1_p3_locked_p2_only`, `test_p2_p3_locked_p1_only`.
+- [x] ESP32 restart → REQ stays LOW until valid + battery OK + avail ≥ threshold (§06.9): `test_boot_with_default_invalid_power_keeps_all_req_low`, `test_boot_with_invalid_power_data_all_loads_off`, `test_boot_with_battery_cutoff_all_loads_off`, `test_boot_with_valid_power_all_loads_on` (pins LOW until 2100/2300/2500 ms), `test_invalid_data_bypass_same_tick`, `test_simulated_defaults_are_invalid_and_safe`. Note: `setup()`'s first-three-statements pin ordering is verified statically in `docs/CONFORMANCE_1_7.md` B.6; physical power-cycle measurement is deferred to Section 6 item 3.
+- [x] LOCK HIGH at boot → `STARTUP_DISARMED` event, not `FAULT_LATCHED`: `test_startup_high_does_not_emit_fault_latched`, `test_startup_disarmed_p1`, `test_startup_disarm_reports_startup_disarmed_reason`; end-to-end `test_boot_lock_high_reports_startup_disarmed_reason` and `test_end_to_end_section_11_vector_5_p1_locked`, `test_end_to_end_section_11_vector_6_p2_locked`, `test_end_to_end_section_11_vector_7_p3_locked`.
+- [x] LOCK LOW→HIGH after boot → `FAULT_LATCHED` with timestamp, other eligible loads continue: `test_fault_latched_event_on_lock_low_to_high` (asserts `timestampMs == 3100`), `test_second_hardware_lock_after_rearm_classified_as_fault_latched`; end-to-end `test_fault_latched_event_reaches_snapshot` (asserts `timestampMs == 3100`, load `P1`, single event, P2/P3 stay ON).
+- [x] `Power_Data_Valid = 0` → all OFF, immediate (no restoration timer delay): `test_invalid_data_bypass_same_tick`, `test_boot_with_invalid_power_data_all_loads_off`, `test_boot_with_default_invalid_power_keeps_all_req_low`.
+- [x] `Battery_OK = 0` during operation → all OFF, immediate: `test_battery_fault_bypass_same_tick`, `test_boot_with_battery_cutoff_all_loads_off`, `test_end_to_end_section_11_vector_4_battery_off`.
+- [x] Manual rearm (LOCK LOW via hardware button) → load re-eligible only after valid power + battery re-check: `test_rearm_bypasses_restoration_delay`, `test_rearm_still_gated_by_power`, `test_cause_escalates_off_to_off`, `test_rearm_respects_inter_load_gap`; end-to-end `test_rearm_after_runtime_lockout_restores_load_without_delay`. Physical button actuation (SW101/SW1/SW201) is Section 6 item 5.
+- [x] Oscillation: avail 728 ± 10 mW for 10 s → P2 must not chatter. Stays shed at 738 (below 765), restores only at ≥ 765 held for full 2000 ms: `test_oscillation_728_pm10_p2_no_chatter`, `test_restore_delay_765_at_t0`.
+- [ ] P1 174/183 oscillation/hold: `test_oscillation_174_pm10_p1_no_chatter`, `test_p1_restore_at_183_after_184`. **GAP (deferred to §19 hardware bring-up)**: P3 1469/1543 oscillation (1469 ± 10 mW for 10 s, restore only at ≥ 1543 held 2000 ms) has no named test.
+- [x] Restoration delay: avail crosses restore threshold, load comes back only after 2000 ms: `test_restore_delay_765_at_t0`, `test_p1_restore_at_183_after_184`; end-to-end `test_boot_with_valid_power_all_loads_on` (P1 at 2100 ms, P2 at 2300 ms, P3 at 2500 ms).
+- [x] Inter-load startup gap: P1→P2 and P2→P3 restorations are ≥ 200 ms apart: `test_inter_load_gap_200ms`, `test_rearm_respects_inter_load_gap`, `test_boot_with_valid_power_all_loads_on`.
+- [x] Fault/battery/invalid shutdown bypasses restoration timers (immediate OFF): `test_battery_fault_bypass_same_tick`, `test_invalid_data_bypass_same_tick`, `test_lock_asserted_while_shed_reason_lockout`, `test_hard_gate_recovery_uses_bypass_path`; end-to-end `test_fault_latched_event_reaches_snapshot`, `test_serial_command_set_power_changes_state`.
 - [x] Audit GAPs closed (docs/CONFORMANCE_1_7.md):
   - [x] `test_p1_p3_locked_p2_only` (P1+P3 locked → OFF ON OFF).
   - [x] `test_p2_p3_locked_p1_only` (P2+P3 locked → ON OFF OFF).
@@ -117,21 +121,24 @@ Invalid-reading detection (§08.7) must distinguish:
 
 ## 6. §19 final hardware integration checklist (deferred until PCB)
 
-- [ ] Verify ESP32 pin connections (§04 GPIO map).
-- [ ] Verify common ground.
-- [ ] **Power-cycle test with loads connected** — REQ pins go LOW before ESP32 finishes booting. Confirm EPS board REQ inputs have pull-downs; flag to hardware team if not.
-- [ ] Check individual hardware lockout signals.
-- [ ] Verify manual arm buttons (SW101 = P1, SW1 = P2, SW201 = P3).
-- [ ] Test each load independently.
-- [ ] Measure ADC voltages with multimeter; calibrate per-channel `Px_CAL_GAIN` / `Px_CAL_OFFSET_MA` (§08.4, §19 step 8).
-- [ ] Compare measured vs calculated currents (§19 step 9).
-- [ ] Verify priority switching.
-- [ ] Verify individual fault isolation.
-- [ ] Verify automatic load shedding.
-- [ ] Verify automatic load restoration.
-- [ ] Verify battery cutoff.
-- [ ] Verify communication failure handling.
-- [ ] Full system test under all operating modes.
+All 16 items from §19 page 10 of the handoff PDF:
+
+1. [ ] Verify ESP32 pin connections (§04 GPIO map).
+2. [ ] Verify common ground.
+3. [ ] Verify all request outputs remain LOW during startup — **power-cycle test with loads connected**: REQ pins go LOW before ESP32 finishes booting. Confirm EPS board REQ inputs have pull-downs; flag to hardware team if not.
+4. [ ] Check individual hardware lockout signals.
+5. [ ] Verify manual arm buttons (SW101 = P1, SW1 = P2, SW201 = P3).
+6. [ ] Test each load independently.
+7. [ ] Measure ADC voltages using multimeter.
+8. [ ] Calibrate current measurements — per-channel `Px_CAL_GAIN` / `Px_CAL_OFFSET_MA` two-point linear fit (§08.4, §19 step 8).
+9. [ ] Compare measured and calculated currents (§19 step 9).
+10. [ ] Verify priority switching.
+11. [ ] Verify individual fault isolation.
+12. [ ] Verify automatic load shedding.
+13. [ ] Verify automatic load restoration.
+14. [ ] Verify battery cutoff.
+15. [ ] Verify communication failure handling.
+16. [ ] Test the complete system under all operating modes.
 
 ---
 
@@ -143,3 +150,16 @@ changes. Verify before adding:
 - No `delay()` in `loop()` control path.
 - Telemetry held in a shared snapshot, not locals.
 - No `Serial` calls inside the decision function.
+
+---
+
+## 8. Software freeze — items 1–9 conformance
+
+- `docs/CONFORMANCE_1_7.md` audits items 1–7 (0 FAIL rows; D1/D2 defects fixed and regression-tested). Item 8 (`aa8c5c3`) landed the §15 reporter, §10 command parser, and main wiring; item 9 extracts `loop()` into `include/loop_body.h` + `src/loop_body.cpp` and adds `test/test_loop_body/`. Native test count: **120/120** (99 → 120, +21 end-to-end tests).
+- **Software is frozen for §19 hardware bring-up** — no control-logic changes in `PriorityManager`, `PowerCalc`, or `CurrentMonitor` until §19 bench results require a documented change.
+- Deferred work:
+  - Task 10 dashboard (§16, opt-in): not implemented; `TelemetrySnapshot` + sink pattern supports adding a web sink + `server.handleClient()` in `loop()` with no control-logic changes.
+  - §18 live power-side interface: `LivePowerSource` remains a stub reporting `Power_Data_Valid = 0`; `USE_SIMULATED_POWER_SOURCE = 1`. Staleness timeout (`POWER_DATA_STALE_TIMEOUT_MS`) TBD with power-side team.
+  - §19 hardware checklist (Section 6) and the P3 1469/1543 oscillation GAP (Section 3).
+- D1/D2 fixes: D1 boot-disarm state (`STARTUP_DISARMED` on boot LOCK HIGH, `FAULT_LATCHED` after rearm) via `LockInputMapper` + `seedStartupLockout`; D2 non-finite raw ADC → `CURRENT_OUT_OF_RANGE`, `currentValid = false` via the `adcValid` guard in `loop_body.cpp`. Regression tests: `test_startup_disarm_reports_startup_disarmed_reason`, `test_second_hardware_lock_after_rearm_classified_as_fault_latched`, `test_adc_nonfinite_maps_to_out_of_range_status`, `test_invalid_reading_never_reports_current_valid`, plus end-to-end `test_boot_lock_high_reports_startup_disarmed_reason` and `test_nonfinite_adc_reaches_snapshot_as_out_of_range`.
+- Two rearm-bypass design decisions (§12.7 vs §14): (1) restoration depends on `ShedCause` — `POWER_SHORTAGE` (and `NONE` before first shed) uses the 5% restore margin + 2000 ms hold, while `LOCKOUT`/`STARTUP_DISARMED`/`HARD_GATE` re-check at the exact §13 shed thresholds with 0 ms hold; (2) the 200 ms inter-load startup gap applies to **all** restoration paths, including hardware rearm, as an inrush-staggering requirement. See the table in Section 3.
