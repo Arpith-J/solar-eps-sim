@@ -532,6 +532,48 @@ void test_operating_mode_matches_section_11(void) {
                     pm.evaluate(makeInput(500, 2000, true, false)).operatingMode);
 }
 
+void test_single_tick_basic_decision_without_hysteresis(void) {
+  const float avail[4] = {2000, 1000, 400, 0};
+  const OperatingMode mode[4] = {
+      OperatingMode::NORMAL,
+      OperatingMode::POWER_SHORTAGE_MODERATE,
+      OperatingMode::POWER_SHORTAGE_SEVERE,
+      OperatingMode::INSUFFICIENT_POWER
+  };
+  for (uint8_t c = 0; c < 4; c++) {
+    PriorityManager pm;
+    PriorityDecision d = pm.evaluate(makeInput(0, avail[c]));
+    TEST_ASSERT_EQUAL(mode[c], d.operatingMode);
+    assertReq(d, false, false, false);
+    TEST_ASSERT_EQUAL_UINT8(0, pm.eventHistory().count);
+  }
+
+  PriorityManager pm;
+  settle(pm, 2000);
+  PriorityDecision d = pm.evaluate(makeInput(3100, 1000));
+  assertReq(d, true, true, false);
+  TEST_ASSERT_EQUAL(DisconnectReason::POWER_SHORTAGE, d.disconnectReason[2]);
+
+  d = pm.evaluate(makeInput(3200, 400));
+  assertReq(d, true, false, false);
+  TEST_ASSERT_EQUAL(DisconnectReason::POWER_SHORTAGE, d.disconnectReason[1]);
+
+  d = pm.evaluate(makeInput(3300, 0));
+  assertReq(d, false, false, false);
+
+  d = pm.evaluate(makeInput(3400, 2000, false));
+  TEST_ASSERT_EQUAL(OperatingMode::BATTERY_CUTOFF, d.operatingMode);
+  for (uint8_t i = 0; i < 3; i++) {
+    TEST_ASSERT_EQUAL(DisconnectReason::BATTERY_CUTOFF, d.disconnectReason[i]);
+  }
+
+  d = pm.evaluate(makeInput(3500, 2000, true, false));
+  TEST_ASSERT_EQUAL(OperatingMode::INVALID_POWER_DATA, d.operatingMode);
+  for (uint8_t i = 0; i < 3; i++) {
+    TEST_ASSERT_EQUAL(DisconnectReason::INVALID_DATA, d.disconnectReason[i]);
+  }
+}
+
 int main(void) {
   UNITY_BEGIN();
   RUN_TEST(test_vector_2000_all_on);
@@ -571,5 +613,6 @@ int main(void) {
   RUN_TEST(test_p1_restore_at_183_after_184);
   RUN_TEST(test_startup_disarm_reports_startup_disarmed_reason);
   RUN_TEST(test_second_hardware_lock_after_rearm_classified_as_fault_latched);
+  RUN_TEST(test_single_tick_basic_decision_without_hysteresis);
   return UNITY_END();
 }

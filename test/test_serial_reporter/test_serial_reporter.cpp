@@ -1,4 +1,5 @@
 #include <unity.h>
+#include <limits>
 #include <stdio.h>
 #include <string.h>
 #include "config.h"
@@ -13,6 +14,9 @@ static void initSteadySnapshot(TelemetrySnapshot& snap) {
   snap.batteryOk = true;
   snap.powerDataValid = true;
   snap.operatingMode = OperatingMode::NORMAL;
+  snap.adcMV[0] = P1_NORMAL_ADC_MV;
+  snap.adcMV[1] = P2_NORMAL_ADC_MV;
+  snap.adcMV[2] = P3_NORMAL_ADC_MV;
   snap.currentMA[0] = P1_NORMAL_CURRENT_MA;
   snap.currentMA[1] = P2_NORMAL_CURRENT_MA;
   snap.currentMA[2] = P3_NORMAL_CURRENT_MA;
@@ -83,6 +87,10 @@ void test_format_steady_state_matches_s15_layout(void) {
       "3.3 V",
       "5.0 V",
       "15.0 V",
+      "ADC mV",
+      "104.94 mV",
+      "221.58 mV",
+      "98.78 mV",
       "Request",
       "ON",
       "Current",
@@ -483,13 +491,84 @@ void test_restore_timer_state_getter(void) {
   TEST_ASSERT_EQUAL_UINT32(100, gap.gapRemainingMs);
 }
 
+void test_format_adc_mv_row_renders_nonfinite_as_invalid(void) {
+  TelemetrySnapshot snap;
+  initSteadySnapshot(snap);
+  snap.adcMV[0] = std::numeric_limits<float>::quiet_NaN();
+  snap.adcMV[1] = std::numeric_limits<float>::infinity();
+  char out[REPORT_FORMAT_BUFFER_SIZE];
+  RestoreTimerState timers[3] = {
+      {false, 0, false, 0}, {false, 0, false, 0}, {false, 0, false, 0}
+  };
+  formatTelemetryReport(out, sizeof(out), snap, timers);
+  const char* adcStart = strstr(out, "ADC mV");
+  TEST_ASSERT_NOT_NULL(adcStart);
+  assertContains(adcStart, "INVALID");
+  assertContains(adcStart, "INVALID");
+  assertContains(adcStart, "98.78 mV");
+  assertNotContains(adcStart, "nan");
+  assertNotContains(adcStart, "inf");
+}
+
+void test_format_event_history_displays_fault_and_switching_events(void) {
+  TelemetrySnapshot snap;
+  initSteadySnapshot(snap);
+  EventRing ring;
+  eventRingInit(ring);
+  eventRingPush(ring, 3100, LockoutEventType::FAULT_LATCHED, LoadIndex::P1);
+  eventRingPush(ring, 3200, LockoutEventType::NONE, LoadIndex::P2,
+                SwitchingEvent::SHED);
+  eventRingPush(ring, 3300, LockoutEventType::MANUAL_CLEARED, LoadIndex::P3,
+                SwitchingEvent::NONE, ManualClearReason::LOCKOUT);
+  snap.eventHistory = &ring;
+
+  char out[REPORT_FORMAT_BUFFER_SIZE];
+  RestoreTimerState timers[3] = {
+      {false, 0, false, 0}, {false, 0, false, 0}, {false, 0, false, 0}
+  };
+  formatTelemetryReport(out, sizeof(out), snap, timers);
+  assertContains(out, "Event history:");
+  assertContains(out, "3100ms P1 FAULT_LATCHED NONE");
+  assertContains(out, "3200ms P2 NONE SHED");
+  assertContains(out, "3300ms P3 MANUAL_CLEARED NONE LOCKOUT");
+}
+
+void test_manual_all_eight_load_combinations(void) {
+  const char* loadNames[3] = {"P1", "P2", "P3"};
+  char resp[COMMAND_RESPONSE_BUFFER_SIZE];
+  for (uint8_t mask = 0; mask < 8; mask++) {
+    SimulatedPowerSource sim;
+    EventRing ring;
+    eventRingInit(ring);
+    SerialCommandParser parser(&sim, &ring, true);
+    const bool lock[3] = {false, false, false};
+    parser.syncGates(0, true, true, lock);
+    for (uint8_t i = 0; i < 3; i++) {
+      const bool on = ((mask & (1U << i)) != 0);
+      char line[32];
+      snprintf(line, sizeof(line), "MANUAL %s %s\n", loadNames[i],
+               on ? "ON" : "OFF");
+      feedLine(parser, line, resp, sizeof(resp));
+      char expected[32];
+      snprintf(expected, sizeof(expected), "OK MANUAL %s %s", loadNames[i],
+               on ? "ON" : "OFF");
+      TEST_ASSERT_EQUAL_STRING(expected, resp);
+      TEST_ASSERT_EQUAL(on, parser.effectiveReqOn(i, false));
+      TEST_ASSERT_EQUAL(on, parser.manualReq(i));
+    }
+  }
+}
+
 int main(void) {
   UNITY_BEGIN();
   RUN_TEST(test_format_steady_state_matches_s15_layout);
+  RUN_TEST(test_format_adc_mv_row_renders_nonfinite_as_invalid);
+  RUN_TEST(test_format_event_history_displays_fault_and_switching_events);
   RUN_TEST(test_reason_string_for_each_disconnect_state);
   RUN_TEST(test_reason_string_power_shortage_timer_variants);
   RUN_TEST(test_remaining_budget_negative_shows_deficit);
   RUN_TEST(test_format_uptime_and_operating_mode_names);
+  RUN_TEST(test_manual_all_eight_load_combinations);
   RUN_TEST(test_command_parser_set_power_valid);
   RUN_TEST(test_command_parser_set_power_out_of_range);
   RUN_TEST(test_command_parser_set_batt_valid);

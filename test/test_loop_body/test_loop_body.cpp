@@ -459,6 +459,50 @@ void test_loop_body_tolerates_null_optional_callbacks(void) {
   }
 }
 
+void test_live_comms_loss_sets_power_data_invalid(void) {
+  LivePowerSource live;
+  TEST_ASSERT_FALSE(live.validatePowerData());
+  TEST_ASSERT_EQUAL_INT32(0, live.readAvailablePower_mW());
+  TEST_ASSERT_FALSE(live.readBatteryStatus());
+
+  LoopHarness h;
+  bootWithPower(h, 2000);
+  h.drive(3000);
+  assertReq(h, true, true, true);
+
+  h.source.setPowerDataValid(false);
+  h.tick();
+  TEST_ASSERT_TRUE(h.pinsMatch());
+  assertReq(h, false, false, false);
+  TEST_ASSERT_EQUAL(OperatingMode::INVALID_POWER_DATA,
+                    h.telemetry.operatingMode);
+  for (uint8_t i = 0; i < 3; i++) {
+    TEST_ASSERT_EQUAL(DisconnectReason::INVALID_DATA,
+                      h.telemetry.disconnectReason[i]);
+  }
+}
+
+void test_battery_recovery_restores_loads(void) {
+  LoopHarness h;
+  bootWithPower(h, 2000);
+  h.drive(3000);
+  assertReq(h, true, true, true);
+
+  h.source.setBatteryStatus(false);
+  h.tick();
+  TEST_ASSERT_TRUE(h.pinsMatch());
+  assertReq(h, false, false, false);
+  for (uint8_t i = 0; i < 3; i++) {
+    TEST_ASSERT_EQUAL(DisconnectReason::BATTERY_CUTOFF,
+                      h.telemetry.disconnectReason[i]);
+  }
+
+  h.source.setBatteryStatus(true);
+  h.drive(500);
+  TEST_ASSERT_TRUE(h.pinsMatch());
+  assertReq(h, true, true, true);
+}
+
 int main(void) {
   UNITY_BEGIN();
   RUN_TEST(test_boot_with_valid_power_all_loads_on);
@@ -482,5 +526,7 @@ int main(void) {
   RUN_TEST(test_rearm_after_runtime_lockout_restores_load_without_delay);
   RUN_TEST(test_nonfinite_adc_reaches_snapshot_as_out_of_range);
   RUN_TEST(test_loop_body_tolerates_null_optional_callbacks);
+  RUN_TEST(test_live_comms_loss_sets_power_data_invalid);
+  RUN_TEST(test_battery_recovery_restores_loads);
   return UNITY_END();
 }

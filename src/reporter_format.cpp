@@ -1,5 +1,6 @@
 #include "reporter_format.h"
 #include "config.h"
+#include <math.h>
 
 static const int32_t kShedThreshold_mW[3] = {
     P1_AVAIL_THRESHOLD_MW, P2_AVAIL_THRESHOLD_MW, P3_AVAIL_THRESHOLD_MW
@@ -9,6 +10,32 @@ static const int32_t kRestoreThreshold_mW[3] = {
 };
 
 static const char* kLoadLabel[3] = {"P1 (High)", "P2 (Medium)", "P3 (Low)"};
+static const char* kShortLoadLabel[3] = {"P1", "P2", "P3"};
+
+static const char* eventTypeName(LockoutEventType type) {
+  switch (type) {
+    case LockoutEventType::STARTUP_DISARMED: return "STARTUP_DISARMED";
+    case LockoutEventType::FAULT_LATCHED: return "FAULT_LATCHED";
+    case LockoutEventType::MANUAL_CLEARED: return "MANUAL_CLEARED";
+    default: return "NONE";
+  }
+}
+
+static const char* switchingName(SwitchingEvent sw) {
+  switch (sw) {
+    case SwitchingEvent::SHED: return "SHED";
+    case SwitchingEvent::RESTORE: return "RESTORE";
+    default: return "NONE";
+  }
+}
+
+static const char* manualClearReasonName(ManualClearReason reason) {
+  switch (reason) {
+    case ManualClearReason::HARD_GATE: return "HARD_GATE";
+    case ManualClearReason::LOCKOUT: return "LOCKOUT";
+    default: return "NONE";
+  }
+}
 
 const char* operatingModeName(OperatingMode mode) {
   switch (mode) {
@@ -159,6 +186,22 @@ int formatTelemetryReport(char* out, size_t cap, const TelemetrySnapshot& snap,
   appendPadded(out, pos, cap, "15.0 V", 18);
   appendText(out, pos, cap, "\n");
 
+  appendPadded(out, pos, cap, "ADC mV", 11);
+  for (uint8_t i = 0; i < 3; i++) {
+    char field[24];
+    size_t fpos = 0;
+    field[0] = '\0';
+    if (isfinite(snap.adcMV[i])) {
+      appendFixed(field, fpos, sizeof(field), snap.adcMV[i], 2, 7);
+      appendText(field, fpos, sizeof(field), " mV");
+    } else {
+      appendText(field, fpos, sizeof(field), "INVALID");
+    }
+    if (fpos < sizeof(field)) field[fpos] = '\0';
+    appendPadded(out, pos, cap, field, 18);
+  }
+  appendText(out, pos, cap, "\n");
+
   appendPadded(out, pos, cap, "Request", 11);
   for (uint8_t i = 0; i < 3; i++) {
     appendPadded(out, pos, cap, snap.reqOn[i] ? "ON" : "OFF", 18);
@@ -228,7 +271,37 @@ int formatTelemetryReport(char* out, size_t cap, const TelemetrySnapshot& snap,
   appendUint(out, pos, cap, minutes, 2);
   appendText(out, pos, cap, ":");
   appendUint(out, pos, cap, seconds, 2);
-  appendText(out, pos, cap, "\n");
+  appendText(out, pos, cap, "\n\n");
+
+  const EventRing* ring = snap.eventHistory;
+  appendText(out, pos, cap, "Event history:");
+  if (ring && ring->count > 0) {
+    appendText(out, pos, cap, "\n");
+    const uint8_t count = (ring->count < EVENT_RING_CAPACITY)
+                              ? ring->count : EVENT_RING_CAPACITY;
+    for (uint8_t k = 0; k < count; k++) {
+      const uint8_t idx = static_cast<uint8_t>(
+          (ring->head + EVENT_RING_CAPACITY - count + k) % EVENT_RING_CAPACITY);
+      const EventRecord& rec = ring->records[idx];
+      const uint8_t load = (static_cast<uint8_t>(rec.load) < 3)
+                               ? static_cast<uint8_t>(rec.load) : 0U;
+      appendText(out, pos, cap, "  ");
+      appendUint(out, pos, cap, rec.timestampMs);
+      appendText(out, pos, cap, "ms ");
+      appendText(out, pos, cap, kShortLoadLabel[load]);
+      appendText(out, pos, cap, " ");
+      appendText(out, pos, cap, eventTypeName(rec.type));
+      appendText(out, pos, cap, " ");
+      appendText(out, pos, cap, switchingName(rec.switching));
+      if (rec.type == LockoutEventType::MANUAL_CLEARED) {
+        appendText(out, pos, cap, " ");
+        appendText(out, pos, cap, manualClearReasonName(rec.manualClearReason));
+      }
+      appendText(out, pos, cap, "\n");
+    }
+  } else {
+    appendText(out, pos, cap, " (none)\n");
+  }
 
   if (pos < cap) out[pos] = '\0';
   return static_cast<int>(pos);

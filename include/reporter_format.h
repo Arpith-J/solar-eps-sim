@@ -6,7 +6,7 @@
 #include "telemetry.h"
 #include "priority_manager.h"
 
-#define REPORT_FORMAT_BUFFER_SIZE 1024
+#define REPORT_FORMAT_BUFFER_SIZE 2048
 
 const char* operatingModeName(OperatingMode mode);
 void formatDisconnectReason(char* out, size_t cap, DisconnectReason reason,

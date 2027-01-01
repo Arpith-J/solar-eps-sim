@@ -100,6 +100,7 @@
 // 0 = LivePowerSource stub (reports Power_Data_Valid=0 until §18 is agreed).
 // ---------------------------------------------------------------------------
 #define USE_SIMULATED_POWER_SOURCE 1
+#define POWER_DATA_STALE_TIMEOUT_MS 0
 
 // ---------------------------------------------------------------------------
 // PROVISIONAL tunable constants (§14)
