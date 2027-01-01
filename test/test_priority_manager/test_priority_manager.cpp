@@ -244,6 +244,24 @@ void test_oscillation_174_pm10_p1_no_chatter(void) {
                                                   SwitchingEvent::RESTORE));
 }
 
+void test_oscillation_1469_pm10_p3_no_chatter(void) {
+  PriorityManager pm;
+  settle(pm, 1000, 0, 3000);
+  for (uint32_t t = 3100; t <= 13100; t += 100) {
+    float avail = ((t / 100) % 2 == 0) ? 1479.0f : 1459.0f;
+    PriorityDecision d = pm.evaluate(makeInput(t, avail));
+    TEST_ASSERT_TRUE(d.reqOn[0]);
+    TEST_ASSERT_TRUE(d.reqOn[1]);
+    TEST_ASSERT_FALSE(d.reqOn[2]);
+  }
+  TEST_ASSERT_EQUAL_UINT8(0, countSwitchingEvents(pm.eventHistory(),
+                                                  LoadIndex::P3,
+                                                  SwitchingEvent::RESTORE));
+  TEST_ASSERT_EQUAL_UINT8(0, countSwitchingEvents(pm.eventHistory(),
+                                                  LoadIndex::P3,
+                                                  SwitchingEvent::SHED));
+}
+
 void test_restore_delay_765_at_t0(void) {
   PriorityManager pm;
   settle(pm, 400, 0, 3000);
@@ -535,6 +553,7 @@ int main(void) {
   RUN_TEST(test_avail_1000_500_1000_shed_and_restore);
   RUN_TEST(test_oscillation_728_pm10_p2_no_chatter);
   RUN_TEST(test_oscillation_174_pm10_p1_no_chatter);
+  RUN_TEST(test_oscillation_1469_pm10_p3_no_chatter);
   RUN_TEST(test_restore_delay_765_at_t0);
   RUN_TEST(test_inter_load_gap_200ms);
   RUN_TEST(test_battery_fault_bypass_same_tick);
